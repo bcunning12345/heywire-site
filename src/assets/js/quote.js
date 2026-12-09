@@ -109,14 +109,37 @@
     submit.disabled = true;
     setStatus("Sending your job…", "busy");
 
+    const contactAddr = form.dataset.contact || "us";
     try {
       if (endpoint) {
-        const res = await fetch(endpoint, { method: "POST", body });
+        // A file the browser can no longer read (moved, renamed, or still in the cloud) makes the
+        // whole upload fail with no explanation, so check each one first and name the culprit.
+        for (const f of files) {
+          try {
+            await f.slice(0, 1).arrayBuffer();
+          } catch (readErr) {
+            const err = new Error("Unreadable attachment: " + f.name);
+            err.userMessage = "We could not read \u201c" + f.name + "\u201d. Remove it and attach it again, or send without it and email it to " + contactAddr + ".";
+            throw err;
+          }
+        }
+
+        let res;
+        try {
+          res = await fetch(endpoint, { method: "POST", body });
+        } catch (netErr) {
+          // The request never got an answer: connection dropped, or something on the network blocked it.
+          const err = new Error("Network failure: " + (netErr && netErr.message));
+          err.userMessage = files.length
+            ? "That did not go through. Try sending without the attachments, then email them to " + contactAddr + ". (Ref: upload)"
+            : "That did not go through. Check your connection and try again, or email " + contactAddr + ". (Ref: network)";
+          throw err;
+        }
         const json = await res.json().catch(() => ({}));
         if (!res.ok || (json && json.ok === false)) {
           const err = new Error((json && json.message) || "Request failed: " + res.status);
           // The endpoint writes its own customer-facing messages; show them as they are.
-          if (json && json.message) err.userMessage = json.message;
+          err.userMessage = json && json.message ? json.message : "Something went wrong on our end. Email " + contactAddr + " and we will price it by hand. (Ref: " + res.status + ")";
           throw err;
         }
       } else {
@@ -154,7 +177,8 @@
       done.hidden = false;
       done.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
-      setStatus(err.userMessage || "Something went wrong on our end. Email " + (form.dataset.contact || "us") + " and we will price it by hand.", "error");
+      if (window.console) console.error("quote form:", err);
+      setStatus(err.userMessage || "Something went wrong on our end. Email " + (form.dataset.contact || "us") + " and we will price it by hand. (Ref: page)", "error");
       submit.disabled = false;
       if (window.turnstile) window.turnstile.reset();
     }
