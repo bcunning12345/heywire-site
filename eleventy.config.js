@@ -12,6 +12,9 @@ export default function (eleventyConfig) {
   eleventyConfig.addPassthroughCopy({ "src/assets": "assets" });
   eleventyConfig.addPassthroughCopy({ "src/assets/icons/favicon.ico": "favicon.ico" });
 
+  // Changes on every build; appended to CSS/JS URLs so browsers never run a stale copy after a deploy.
+  eleventyConfig.addGlobalData("buildId", Date.now().toString(36));
+
   // Simple helper for the current year in the footer.
   eleventyConfig.addShortcode("year", () => String(new Date().getFullYear()));
 

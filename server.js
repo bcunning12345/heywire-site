@@ -3,7 +3,7 @@
 import http from "node:http";
 import { createReadStream, statSync, existsSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
-import { handleQuote } from "./quote-api.js";
+import { checkQuoteConfig, handleQuote } from "./quote-api.js";
 
 const ROOT = resolve("dist");
 const PORT = Number(process.env.PORT) || 3000;
@@ -129,5 +129,6 @@ http
     else res.writeHead(404).end("Not found");
   })
   .listen(PORT, "0.0.0.0", () => {
-    console.log(`heywire-site serving ${ROOT} on port ${PORT}`);
+    console.log(`heywire-site serving ${ROOT} on port ${PORT}${HOLDING ? " (placeholder page on)" : ""}`);
+    checkQuoteConfig();
   });

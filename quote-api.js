@@ -37,7 +37,11 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-const fail = (res, status, message) => json(res, status, { ok: false, message });
+// Every refusal is logged with a short reason (no customer details) so a failing form can be diagnosed.
+const fail = (res, status, message, reason) => {
+  console.error(`quote: refused ${status} ${reason || message}`);
+  return json(res, status, { ok: false, message });
+};
 
 function clientIp(req) {
   const real = String(req.headers["x-real-ip"] || "").trim();
@@ -102,7 +106,37 @@ async function verifyTurnstile(token, ip) {
   if (ip && ip !== "unknown") body.set("remoteip", ip);
   const res = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", { method: "POST", body, signal: AbortSignal.timeout(10000) });
   const data = await res.json().catch(() => ({}));
-  return data && data.success === true;
+  return { ok: Boolean(data && data.success === true), codes: (data && data["error-codes"]) || [] };
+}
+
+// Startup check: says in the log whether each key is accepted, without sending anything.
+export async function checkQuoteConfig() {
+  if (!process.env.TURNSTILE_SECRET_KEY || !process.env.RESEND_API_KEY) {
+    console.error(`quote: not configured (TURNSTILE_SECRET_KEY ${process.env.TURNSTILE_SECRET_KEY ? "set" : "MISSING"}, RESEND_API_KEY ${process.env.RESEND_API_KEY ? "set" : "MISSING"})`);
+    return;
+  }
+  try {
+    // A made-up token: a good secret answers "invalid-input-response", a bad one "invalid-input-secret".
+    const { codes } = await verifyTurnstile("startup-check", "");
+    console.log(codes.includes("invalid-input-secret") || codes.includes("missing-input-secret") ? "quote: TURNSTILE_SECRET_KEY was REJECTED by Cloudflare (invalid-input-secret)" : `quote: TURNSTILE_SECRET_KEY accepted (${codes.join(",") || "ok"})`);
+  } catch (err) {
+    console.error("quote: could not check TURNSTILE_SECRET_KEY:", err && err.message);
+  }
+  try {
+    // Listing domains needs a full-access key; a sending-only key is refused with "restricted_api_key", which still proves the key is real.
+    const res = await fetch("https://api.resend.com/domains", { headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` }, signal: AbortSignal.timeout(10000) });
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) {
+      const domains = (data.data || []).map((d) => `${d.name}:${d.status}`).join(", ");
+      console.log(`quote: RESEND_API_KEY accepted (full access; domains: ${domains || "none"})`);
+    } else if (data && data.name === "restricted_api_key") {
+      console.log("quote: RESEND_API_KEY accepted (sending-only key)");
+    } else {
+      console.error(`quote: RESEND_API_KEY was REJECTED by Resend (${res.status} ${(data && (data.name || data.message)) || ""})`);
+    }
+  } catch (err) {
+    console.error("quote: could not check RESEND_API_KEY:", err && err.message);
+  }
 }
 
 async function sendEmail({ subject, text, html, replyTo, attachments }) {
@@ -137,13 +171,12 @@ export async function handleQuote(req, res) {
   if (origin) {
     let host = "";
     try { host = new URL(origin).hostname; } catch { /* malformed */ }
-    if (!ALLOWED_HOSTS.has(host)) return fail(res, 403, "Forbidden.");
+    if (!ALLOWED_HOSTS.has(host)) return fail(res, 403, "Forbidden.", `origin ${line(origin, 80)}`);
   }
 
   const contact = site.email || "quote@getheywire.com";
   if (!process.env.TURNSTILE_SECRET_KEY || !process.env.RESEND_API_KEY) {
-    console.error("quote: TURNSTILE_SECRET_KEY or RESEND_API_KEY is not set; request refused");
-    return fail(res, 503, `The quote form is not available right now. Email ${contact} and we will price it by hand.`);
+    return fail(res, 503, `The quote form is not available right now. Email ${contact} and we will price it by hand.`, "not configured: TURNSTILE_SECRET_KEY or RESEND_API_KEY is not set");
   }
 
   const type = String(req.headers["content-type"] || "");
@@ -159,7 +192,7 @@ export async function handleQuote(req, res) {
     form = await new Request("http://localhost/api/quote", { method: "POST", headers: { "content-type": type }, body: raw }).formData();
   } catch (err) {
     if (err && err.tooLarge) return fail(res, 413, "Those attachments are over 25 MB. Drop a file or email the big ones.");
-    return fail(res, 400, "That request could not be read. Try again.");
+    return fail(res, 400, "That request could not be read. Try again.", `unreadable body: ${err && err.message}`);
   }
 
   // ---- fields ----
@@ -196,7 +229,8 @@ export async function handleQuote(req, res) {
   const token = line(form.get("cf-turnstile-response"), 4096);
   if (!token) return fail(res, 400, "Finish the quick human check, then Say HEY.");
   try {
-    if (!(await verifyTurnstile(token, ip))) return fail(res, 403, "The human check did not go through. Try it once more.");
+    const check = await verifyTurnstile(token, ip);
+    if (!check.ok) return fail(res, 403, "The human check did not go through. Try it once more.", `turnstile ${check.codes.join(",") || "failed"}`);
   } catch (err) {
     console.error("quote: Turnstile verification failed to run:", err && err.message);
     return fail(res, 502, `Something went wrong on our end. Email ${contact} and we will price it by hand.`);
