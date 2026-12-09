@@ -10,6 +10,8 @@ FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/dist ./dist
-COPY server.js package.json ./
+COPY server.js quote-api.js package.json ./
+# quote-api.js reads service names and service areas from the site data.
+COPY src/_data/site.json ./src/_data/site.json
 EXPOSE 3000
 CMD ["node", "server.js"]

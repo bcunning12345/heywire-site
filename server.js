@@ -3,11 +3,13 @@
 import http from "node:http";
 import { createReadStream, statSync, existsSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
+import { handleQuote } from "./quote-api.js";
 
 const ROOT = resolve("dist");
 const PORT = Number(process.env.PORT) || 3000;
 
-// HOLDING=1 serves the coming-soon page for every page request until launch.
+// HOLDING=1 serves the placeholder page (src/soon.njk) for every page request. Use it before launch,
+// for maintenance, or for a temporary hold. Unset it, or set HOLDING=0, to serve the full site.
 // Static assets keep serving so the holding page can load fonts and icons.
 const HOLDING = /^(1|true|yes)$/i.test(process.env.HOLDING || "");
 
@@ -62,6 +64,16 @@ http
       params = u.searchParams;
     } catch {
       res.writeHead(400).end("Bad request");
+      return;
+    }
+
+    // Quote form submissions (see quote-api.js). Works in holding mode too, so the form can be tested in preview.
+    if (urlPath === "/api/quote") {
+      handleQuote(req, res).catch((err) => {
+        console.error("quote: unexpected error:", err && err.message);
+        if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+        res.end(JSON.stringify({ ok: false, message: "Something went wrong on our end." }));
+      });
       return;
     }
 

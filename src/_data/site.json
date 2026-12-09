@@ -10,7 +10,7 @@
   "email": "quote@getheywire.com",
   "address": "",
   "license": "",
-  "quoteEndpoint": null,
+  "quoteEndpoint": "/api/quote",
   "nav": [
     {
       "label": "Services",

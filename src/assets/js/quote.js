@@ -1,8 +1,8 @@
 // Say HEY quote form.
-// Demo mode until `quoteEndpoint` is set in src/_data/site.json. When set, the form
-// posts multipart/form-data to that URL (intended for the ethic-estimator API): every
-// field by name, plus any attached site plans under `files`. It expects a JSON
-// response of the shape { ok: true, quoteId?: string, message?: string }.
+// Posts multipart/form-data to `quoteEndpoint` from src/_data/site.json (the site's own
+// /api/quote, see quote-api.js): every field by name, plus any attached site plans under
+// `files`. It expects a JSON response of the shape { ok: true } or { ok: false, message }.
+// If `quoteEndpoint` is empty the form runs in demo mode and sends nothing.
 (function () {
   const form = document.getElementById("quote-form");
   if (!form) return;
@@ -112,9 +112,13 @@
     try {
       if (endpoint) {
         const res = await fetch(endpoint, { method: "POST", body });
-        if (!res.ok) throw new Error("Request failed: " + res.status);
         const json = await res.json().catch(() => ({}));
-        if (json && json.ok === false) throw new Error(json.message || "Quote could not be created.");
+        if (!res.ok || (json && json.ok === false)) {
+          const err = new Error((json && json.message) || "Request failed: " + res.status);
+          // The endpoint writes its own customer-facing messages; show them as they are.
+          if (json && json.message) err.userMessage = json.message;
+          throw err;
+        }
       } else {
         // Demo mode: simulate the round trip so the flow can be reviewed.
         await new Promise((r) => setTimeout(r, 900));
@@ -150,7 +154,7 @@
       done.hidden = false;
       done.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (err) {
-      setStatus("Something went wrong on our end. Email " + (form.dataset.contact || "us") + " and we will price it by hand.", "error");
+      setStatus(err.userMessage || "Something went wrong on our end. Email " + (form.dataset.contact || "us") + " and we will price it by hand.", "error");
       submit.disabled = false;
       if (window.turnstile) window.turnstile.reset();
     }
