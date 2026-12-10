@@ -9,6 +9,8 @@
   <link rel="icon" href="/favicon.ico" sizes="any">
   <link rel="icon" href="/assets/icons/heywire-app-icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/assets/icons/heywire-app-icon-180.png">
+  {% if page.url != "/404.html" %}<link rel="canonical" href="{{ site.url }}{{ page.url }}">
+  <meta property="og:url" content="{{ site.url }}{{ page.url }}">{% else %}<meta name="robots" content="noindex">{% endif %}
   <meta property="og:site_name" content="{{ site.name }}">
   <meta property="og:title" content="Just Say HEY · {{ title or "HEYwire" }}">
   <meta property="og:description" content="{{ description or site.description }}">
